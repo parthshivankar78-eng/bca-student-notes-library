@@ -31,78 +31,98 @@ function csrf_verify(string $token): bool
 }
 
 // ============================================================
+// SCHEMA COMPATIBILITY
+// ============================================================
+
+function ensure_auth_schema(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) return;
+    $checked = true;
+
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM users LIKE 'roll_no'")->fetch();
+        if (!$col) {
+            $pdo->exec("ALTER TABLE users
+                ADD COLUMN roll_no VARCHAR(60) DEFAULT NULL UNIQUE AFTER username,
+                MODIFY COLUMN full_name VARCHAR(120) NOT NULL DEFAULT '',
+                MODIFY COLUMN email VARCHAR(180) DEFAULT NULL,
+                MODIFY COLUMN username VARCHAR(60) DEFAULT NULL,
+                ADD INDEX idx_roll_no (roll_no)");
+        }
+    } catch (Exception $e) {
+        error_log('Auth schema check error: ' . $e->getMessage());
+    }
+}
+
+// ============================================================
 // REGISTRATION
 // ============================================================
 
 /**
  * Register a new user.
+ * Students register with roll_no + password.
+ * Admins register with email + password.
  * Returns ['success'=>true, 'user_id'=>...] or ['error'=>'...']
  */
 function register_user(array $data): array
 {
     $pdo = getDB();
+    ensure_auth_schema($pdo);
 
-    // ── Validate required fields ────────────────────────────
-    $required = ['full_name', 'email', 'username', 'password', 'confirm_password'];
-    foreach ($required as $f) {
-        if (empty(trim($data[$f] ?? ''))) {
-            return ['error' => ucfirst(str_replace('_', ' ', $f)) . ' is required.'];
-        }
-    }
+    $role     = ($data['role'] ?? 'student') === 'admin' ? 'admin' : 'student';
+    $password = $data['password'] ?? '';
 
-    $full_name = trim($data['full_name']);
-    $email     = strtolower(trim($data['email']));
-    $username  = strtolower(trim($data['username']));
-    $password  = $data['password'];
-    $confirm   = $data['confirm_password'];
-    $role      = in_array($data['role'] ?? '', ['student','teacher','admin']) ? $data['role'] : 'student';
-    $gender    = in_array($data['gender'] ?? '', ['male','female','other','prefer_not_to_say']) ? $data['gender'] : null;
-    $dob       = !empty($data['date_of_birth']) ? $data['date_of_birth'] : null;
-    $phone     = trim($data['phone'] ?? '') ?: null;
-
-    // ── Validations ─────────────────────────────────────────
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        return ['error' => 'Invalid email address.'];
-    }
-
-    if (!preg_match('/^[a-z0-9_\.]{3,30}$/', $username)) {
-        return ['error' => 'Username must be 3–30 characters (letters, numbers, _ .)'];
-    }
-
-    if (strlen($full_name) < 2 || strlen($full_name) > 120) {
-        return ['error' => 'Full name must be 2–120 characters.'];
+    if (empty($password)) {
+        return ['error' => 'Password is required.'];
     }
 
     // Password strength
     $pwd_error = validate_password_strength($password);
     if ($pwd_error) return ['error' => $pwd_error];
 
-    if ($password !== $confirm) {
+    if (isset($data['confirm_password']) && $data['confirm_password'] !== '' && $password !== $data['confirm_password']) {
         return ['error' => 'Passwords do not match.'];
     }
 
-    if ($phone && !preg_match('/^\+?[0-9\s\-\(\)]{7,20}$/', $phone)) {
-        return ['error' => 'Invalid phone number format.'];
-    }
+    $email     = null;
+    $roll_no   = null;
+    $username  = null;
+    $full_name = '';
 
-    if ($dob) {
-        $dob_ts = strtotime($dob);
-        if (!$dob_ts) return ['error' => 'Invalid date of birth.'];
-        $age = (int) date_diff(date_create($dob), date_create('today'))->y;
-        if ($age < 5 || $age > 120) return ['error' => 'Date of birth is not realistic.'];
-    }
+    if ($role === 'admin') {
+        $email = strtolower(trim($data['email'] ?? ''));
+        if (empty($email)) {
+            return ['error' => 'Email is required for admin registration.'];
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['error' => 'Invalid email address.'];
+        }
 
-    // ── Uniqueness checks ───────────────────────────────────
-    $stmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
-    $stmt->execute([$email]);
-    if ($stmt->fetch()) {
-        return ['error' => 'An account with that email already exists.'];
-    }
+        $stmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+        $stmt->execute([$email]);
+        if ($stmt->fetch()) {
+            return ['error' => 'An account with that email already exists.'];
+        }
 
-    $stmt = $pdo->prepare('SELECT id FROM users WHERE username = ? LIMIT 1');
-    $stmt->execute([$username]);
-    if ($stmt->fetch()) {
-        return ['error' => 'That username is already taken.'];
+        $local     = strstr($email, '@', true);
+        $full_name = $local ? substr($local, 0, 120) : 'Admin';
+    } else {
+        $roll_no = strtoupper(trim($data['roll_no'] ?? ''));
+        if (empty($roll_no)) {
+            return ['error' => 'Roll No is required.'];
+        }
+        if (!preg_match('/^[a-zA-Z0-9\-_\/\.]{2,30}$/', $roll_no)) {
+            return ['error' => 'Roll No must be 2–30 characters (letters, numbers, -, _, /, .).'];
+        }
+
+        $stmt = $pdo->prepare('SELECT id FROM users WHERE roll_no = ? LIMIT 1');
+        $stmt->execute([$roll_no]);
+        if ($stmt->fetch()) {
+            return ['error' => 'An account with that Roll No already exists.'];
+        }
+
+        $full_name = $roll_no;
     }
 
     // ── Hash password (Argon2ID preferred, bcrypt fallback) ─
@@ -118,31 +138,32 @@ function register_user(array $data): array
     // ── Insert user ──────────────────────────────────────────
     $sql = '
         INSERT INTO users
-            (full_name, email, username, password_hash, role,
-             gender, date_of_birth, phone,
+            (full_name, email, username, roll_no, password_hash, role,
              verify_token, verify_expires, is_verified)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
     ';
     $stmt = $pdo->prepare($sql);
     $stmt->execute([
-        $full_name, $email, $username, $hash, $role,
-        $gender, $dob, $phone,
+        $full_name, $email, $username, $roll_no, $hash, $role,
         $verify_token, $verify_expires
     ]);
     $user_id = (int) $pdo->lastInsertId();
 
     // ── Create student profile row ───────────────────────────
     if ($role === 'student') {
-        $student_id = 'STU-' . date('Y') . '-' . str_pad($user_id, 4, '0', STR_PAD_LEFT);
         $pdo->prepare('INSERT INTO student_profiles (user_id, student_id) VALUES (?, ?)')
-            ->execute([$user_id, $student_id]);
+            ->execute([$user_id, $roll_no]);
     }
+
+    $msg = ($role === 'admin')
+        ? 'Admin registration successful! You can now sign in with your email and password.'
+        : 'Registration successful! You can now sign in with your Roll No and password.';
 
     return [
         'success'      => true,
         'user_id'      => $user_id,
-        'verify_token' => $verify_token,   // would be emailed in production
-        'message'      => 'Registration successful! Please check your email to verify your account.',
+        'verify_token' => $verify_token,
+        'message'      => $msg,
     ];
 }
 
@@ -157,16 +178,17 @@ function register_user(array $data): array
 function login_user(string $identifier, string $password, bool $remember_me = false): array
 {
     $pdo = getDB();
+    ensure_auth_schema($pdo);
     $ip  = get_client_ip();
     $ua  = $_SERVER['HTTP_USER_AGENT'] ?? '';
 
     $identifier = strtolower(trim($identifier));
 
-    // ── Find user by email or username ───────────────────────
+    // ── Find user by email, username, or roll_no ─────────────
     $stmt = $pdo->prepare(
-        'SELECT * FROM users WHERE email = ? OR username = ? LIMIT 1'
+        'SELECT * FROM users WHERE email = ? OR username = ? OR roll_no = ? LIMIT 1'
     );
-    $stmt->execute([$identifier, $identifier]);
+    $stmt->execute([$identifier, $identifier, strtoupper($identifier)]);
     $user = $stmt->fetch();
 
     // ── Account not found ────────────────────────────────────
@@ -228,10 +250,11 @@ function login_user(string $identifier, string $password, bool $remember_me = fa
     session_regenerate_id(true);
 
     $_SESSION['user_id']   = $user['id'];
-    $_SESSION['username']  = $user['username'];
-    $_SESSION['full_name'] = $user['full_name'];
+    $_SESSION['username']  = $user['username'] ?? $user['roll_no'] ?? $user['email'] ?? '';
+    $_SESSION['full_name'] = $user['full_name'] ?: ($user['roll_no'] ?? $user['email'] ?? 'User');
     $_SESSION['role']      = $user['role'];
-    $_SESSION['email']     = $user['email'];
+    $_SESSION['email']     = $user['email'] ?? '';
+    $_SESSION['roll_no']   = $user['roll_no'] ?? '';
     $_SESSION['logged_in'] = true;
 
     // ── Remember-me cookie ───────────────────────────────────
@@ -313,9 +336,10 @@ function try_remember_me_login(): void
 
     $tokenHash = hash('sha256', $rawToken);
     $pdo = getDB();
+    ensure_auth_schema($pdo);
 
     $stmt = $pdo->prepare(
-        'SELECT rt.*, u.id, u.full_name, u.username, u.email, u.role, u.is_active
+        'SELECT rt.*, u.id, u.full_name, u.username, u.roll_no, u.email, u.role, u.is_active
          FROM remember_tokens rt
          JOIN users u ON u.id = rt.user_id
          WHERE rt.user_id=? AND rt.token_hash=? AND rt.expires_at > NOW()
@@ -328,10 +352,11 @@ function try_remember_me_login(): void
         if (session_status() === PHP_SESSION_NONE) session_start();
         session_regenerate_id(true);
         $_SESSION['user_id']   = $row['id'];
-        $_SESSION['username']  = $row['username'];
-        $_SESSION['full_name'] = $row['full_name'];
+        $_SESSION['username']  = $row['username'] ?? $row['roll_no'] ?? $row['email'] ?? '';
+        $_SESSION['full_name'] = $row['full_name'] ?: ($row['roll_no'] ?? $row['email'] ?? 'User');
         $_SESSION['role']      = $row['role'];
-        $_SESSION['email']     = $row['email'];
+        $_SESSION['email']     = $row['email'] ?? '';
+        $_SESSION['roll_no']   = $row['roll_no'] ?? '';
         $_SESSION['logged_in'] = true;
     }
 }

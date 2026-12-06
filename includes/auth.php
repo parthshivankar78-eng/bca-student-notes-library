@@ -498,3 +498,101 @@ function reset_password(string $token, string $new_password, string $confirm): a
 
     return ['success' => true, 'message' => 'Password reset successfully. You can now log in.'];
 }
+
+function generate_password_reset_otp(string $role, string $identifier, string $email): array
+{
+    $pdo = getDB();
+    ensure_auth_schema($pdo);
+
+    $role       = $role === 'admin' ? 'admin' : 'student';
+    $email      = strtolower(trim($email));
+    $identifier = trim($identifier);
+
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['error' => 'Please enter a valid email address.'];
+    }
+
+    if ($role === 'admin') {
+        $stmt = $pdo->prepare('SELECT id, full_name, email FROM users WHERE role="admin" AND email=? AND is_active=1 LIMIT 1');
+        $stmt->execute([$email]);
+        $user = $stmt->fetch();
+        if (!$user) {
+            return ['error' => 'No active Admin account found with that email address.'];
+        }
+    } else {
+        if ($identifier === '') {
+            return ['error' => 'Please enter your Roll No.'];
+        }
+        $stmt = $pdo->prepare(
+            'SELECT id, full_name, roll_no, email FROM users
+             WHERE role="student" AND (roll_no=? OR username=? OR email=?) AND is_active=1 LIMIT 1'
+        );
+        $stmt->execute([strtoupper($identifier), strtolower($identifier), strtolower($identifier)]);
+        $user = $stmt->fetch();
+        if (!$user) {
+            return ['error' => 'No active Student account found with that Roll No.'];
+        }
+    }
+
+    $otp     = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    $otpHash = hash('sha256', $otp);
+    $expires = date('Y-m-d H:i:s', strtotime('+10 minutes'));
+
+    $pdo->prepare('UPDATE users SET reset_token=?, reset_expires=? WHERE id=?')
+        ->execute([$otpHash, $expires, $user['id']]);
+
+    $subject = APP_NAME . ' - Password Reset OTP';
+    $body    = "Hello,\n\nYour 6-digit OTP to reset your password is: {$otp}\nValid for 10 minutes.\n";
+    $headers = 'From: no-reply@localhost';
+    $sent    = @mail($email, $subject, $body, $headers);
+
+    return [
+        'success'   => true,
+        'user_id'   => (int) $user['id'],
+        'email'     => $email,
+        'mail_sent' => $sent,
+        'otp'       => $sent ? null : $otp,
+        'message'   => $sent
+            ? "A 6-digit OTP has been sent to {$email}."
+            : "OTP generated for {$email}.",
+    ];
+}
+
+function reset_password_with_otp(int $user_id, string $otp, string $new_password, string $confirm, string $email = ''): array
+{
+    if ($new_password !== $confirm) {
+        return ['error' => 'Passwords do not match.'];
+    }
+
+    $err = validate_password_strength($new_password);
+    if ($err) return ['error' => $err];
+
+    $pdo     = getDB();
+    $otpHash = hash('sha256', trim($otp));
+    $stmt    = $pdo->prepare(
+        'SELECT id, email FROM users WHERE id=? AND reset_token=? AND reset_expires > NOW() LIMIT 1'
+    );
+    $stmt->execute([$user_id, $otpHash]);
+    $user = $stmt->fetch();
+
+    if (!$user) {
+        return ['error' => 'Invalid or expired OTP. Please request a new one.'];
+    }
+
+    $hash = password_hash($new_password,
+        defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_BCRYPT,
+        ['cost' => 12]
+    );
+
+    $emailToSave = $user['email'];
+    if (empty($emailToSave) && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $emailToSave = strtolower(trim($email));
+    }
+
+    $pdo->prepare(
+        'UPDATE users SET password_hash=?, email=?, reset_token=NULL, reset_expires=NULL,
+         login_attempts=0, locked_until=NULL WHERE id=?'
+    )->execute([$hash, $emailToSave, $user['id']]);
+
+    return ['success' => true, 'message' => 'Password reset successfully. You can now sign in.'];
+}

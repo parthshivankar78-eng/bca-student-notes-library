@@ -1010,6 +1010,21 @@ function App() {
     });
   };
 
+  const handleResetPassword = (userId, newPassword, emailToSave) => {
+    setUsers(prev => {
+      const updated = prev.map(u => {
+        if (u.id !== userId) return u;
+        return {
+          ...u,
+          password: newPassword,
+          email: u.email || emailToSave || ''
+        };
+      });
+      saveStoredUsers(updated);
+      return updated;
+    });
+  };
+
   const handleMockScoreSubmitted = (score, total) => {
     if (!currentUser || currentUser.role !== 'Student') return;
     const perf = { ...(currentUser.performance || getStudentPerformance(currentUser)) };
@@ -1130,7 +1145,8 @@ function App() {
     return (
       <AuthPage 
         onLogin={handleLogin} 
-        onRegister={handleRegisterUser} 
+        onRegister={handleRegisterUser}
+        onResetPassword={handleResetPassword}
         users={users} 
         darkMode={darkMode} 
         setDarkMode={setDarkMode} 
@@ -1447,8 +1463,8 @@ function Footer() {
   );
 }
 
-function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
-  // Standalone Panels: 'student_register' | 'admin_register' | 'signin'
+function AuthPage({ onLogin, onRegister, onResetPassword, users, darkMode, setDarkMode }) {
+  // Standalone Panels: 'student_register' | 'admin_register' | 'signin' | 'forgot_password'
   const [activePanel, setActivePanel] = useState('student_register');
   const [signInRole, setSignInRole] = useState('Student');
 
@@ -1456,12 +1472,27 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
   const [showStudentPass, setShowStudentPass] = useState(false);
   const [showAdminPass, setShowAdminPass] = useState(false);
   const [showLoginPass, setShowLoginPass] = useState(false);
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [showConfirmNewPass, setShowConfirmNewPass] = useState(false);
 
   // Sign In state
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [successToast, setSuccessToast] = useState('');
+
+  // Forgot Password & OTP state (Admin & Student)
+  const [forgotRole, setForgotRole] = useState('Student');
+  const [forgotStep, setForgotStep] = useState(1); // 1 = Send OTP, 2 = Verify OTP & Reset
+  const [forgotIdentifier, setForgotIdentifier] = useState('');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [otpInput, setOtpInput] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [otpData, setOtpData] = useState(null);
+  const [forgotError, setForgotError] = useState('');
+  const [forgotStatus, setForgotStatus] = useState('');
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
 
   // Student registration state (Only Roll No & Password)
   const [studentForm, setStudentForm] = useState({
@@ -1619,6 +1650,155 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
     setLoginPassword(password);
   };
 
+  // Send 6-digit OTP directly to user's Email ID via EmailJS
+  const sendOtpViaEmailJS = async (targetEmail, otpCode, recipientName, role) => {
+    const cfg = window.EMAILJS_CONFIG || {};
+    if (typeof window.emailjs === 'undefined' || !cfg.serviceId || !cfg.templateId || !cfg.publicKey) {
+      throw new Error('EmailJS is not configured in index.html.');
+    }
+    if (typeof window.emailjs.init === 'function') {
+      try {
+        window.emailjs.init({ publicKey: cfg.publicKey });
+      } catch (_) {}
+    }
+    return window.emailjs.send(cfg.serviceId, cfg.templateId, {
+      to_email: targetEmail,
+      user_email: targetEmail,
+      email: targetEmail,
+      to_name: recipientName || targetEmail,
+      from_name: 'SB Jain Institute Portal',
+      subject: `[SB Jain Portal] ${role} Password Reset OTP: ${otpCode}`,
+      otp: otpCode,
+      message: `Hello ${recipientName || role},\n\nYour 6-digit OTP to reset your ${role} password is: ${otpCode}\n\nThis OTP is valid for 10 minutes. Do not share it with anyone.\n\nRegards,\nSB Jain Institute Portal`
+    });
+  };
+
+  const openForgotPassword = (role = signInRole) => {
+    setForgotRole(role === 'Admin' ? 'Admin' : 'Student');
+    setForgotStep(1);
+    setForgotIdentifier('');
+    setForgotEmail('');
+    setOtpInput('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setOtpData(null);
+    setForgotError('');
+    setForgotStatus('');
+    setLoginError('');
+    setRegisterError('');
+    setActivePanel('forgot_password');
+  };
+
+  const handleSendOtp = async (e) => {
+    if (e) e.preventDefault();
+    setForgotError('');
+    setForgotStatus('');
+
+    const trimmedEmail = forgotEmail.trim().toLowerCase();
+    const idQuery = forgotIdentifier.trim().toLowerCase();
+
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setForgotError('Please enter a valid Email ID to receive the OTP.');
+      return;
+    }
+
+    let matched = null;
+    if (forgotRole === 'Admin') {
+      matched = users.find(u =>
+        u.role === 'Admin' &&
+        ((u.email && u.email.toLowerCase() === trimmedEmail) ||
+         (u.username && u.username.toLowerCase() === trimmedEmail))
+      );
+      if (!matched) {
+        setForgotError(`No Admin account found with email "${trimmedEmail}".`);
+        return;
+      }
+    } else {
+      if (!idQuery) {
+        setForgotError('Please enter your Roll No (or Username).');
+        return;
+      }
+      matched = users.find(u =>
+        u.role === 'Student' &&
+        ((u.studentId && u.studentId.toLowerCase() === idQuery) ||
+         (u.username && u.username.toLowerCase() === idQuery) ||
+         (u.email && u.email.toLowerCase() === idQuery))
+      );
+      if (!matched) {
+        setForgotError(`No Student account found for "${forgotIdentifier.trim()}".`);
+        return;
+      }
+    }
+
+    const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+    setIsSendingOtp(true);
+
+    try {
+      await sendOtpViaEmailJS(trimmedEmail, otpCode, matched.name || matched.studentId, forgotRole);
+      setOtpData({
+        code: otpCode,
+        email: trimmedEmail,
+        userId: matched.id,
+        role: forgotRole,
+        identifier: forgotRole === 'Admin' ? trimmedEmail : (matched.studentId || matched.username),
+        expiresAt: Date.now() + 10 * 60 * 1000
+      });
+      setForgotStep(2);
+      setForgotStatus(`✅ 6-digit OTP sent directly to ${trimmedEmail}. Please check your inbox (and spam folder).`);
+    } catch (err) {
+      const reason = err?.text || err?.message || 'Unable to reach EmailJS service';
+      setForgotError(`Failed to send OTP to ${trimmedEmail}: ${reason}`);
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
+  const handleVerifyOtpAndReset = (e) => {
+    e.preventDefault();
+    setForgotError('');
+
+    if (!otpData) {
+      setForgotError('Please request an OTP first.');
+      setForgotStep(1);
+      return;
+    }
+
+    if (Date.now() > otpData.expiresAt) {
+      setForgotError('OTP has expired. Please click Resend OTP to get a new code.');
+      return;
+    }
+
+    if (otpInput.trim() !== otpData.code) {
+      setForgotError('Invalid OTP. Please check the 6-digit code sent to your email.');
+      return;
+    }
+
+    if (!newPassword || newPassword.length < 3) {
+      setForgotError('New password must be at least 3 characters long.');
+      return;
+    }
+
+    if (newPassword !== confirmNewPassword) {
+      setForgotError('Passwords do not match.');
+      return;
+    }
+
+    if (onResetPassword) {
+      onResetPassword(otpData.userId, newPassword, otpData.email);
+    }
+
+    setSuccessToast(`🎉 Password reset successful for ${otpData.role} (${otpData.identifier})! Sign in with your new password.`);
+    setActivePanel('signin');
+    setSignInRole(otpData.role);
+    setLoginIdentifier(otpData.identifier);
+    setLoginPassword('');
+    setOtpData(null);
+    setForgotStep(1);
+    setOtpInput('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+  };
+
   return (
     <div className="min-h-screen flex items-center justify-center p-4 md:p-8 relative overflow-y-auto login-bg">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-md"></div>
@@ -1647,6 +1827,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
             {activePanel === 'student_register' && 'Student Registration • Enter Roll No & Password'}
             {activePanel === 'admin_register' && 'Admin Registration • Enter Email & Password'}
             {activePanel === 'signin' && 'Sign in to access your BCA dashboard and study notes library'}
+            {activePanel === 'forgot_password' && 'Reset your password via 6-digit Email OTP'}
           </p>
         </div>
 
@@ -1949,6 +2130,13 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
               <div>
                 <label className="text-xs font-bold text-slate-200 block mb-1.5 flex items-center justify-between">
                   <span>Password</span>
+                  <button
+                    type="button"
+                    onClick={() => openForgotPassword(signInRole)}
+                    className="text-[11px] font-bold text-brand-300 hover:text-brand-200 hover:underline"
+                  >
+                    Forgot Password?
+                  </button>
                 </label>
                 <div className="relative">
                   <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
@@ -2003,6 +2191,209 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
                   <span>Admin Registration</span>
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* PANEL 4: FORGOT PASSWORD + DIRECT EMAIL OTP (ADMIN & STUDENT)             */}
+        {/* ========================================================================= */}
+        {activePanel === 'forgot_password' && (
+          <div className="space-y-4 animate-fadeIn">
+            <div className="flex bg-black/40 p-1 rounded-2xl border border-white/20 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotRole('Student');
+                  setForgotStep(1);
+                  setForgotError('');
+                  setForgotStatus('');
+                  setOtpData(null);
+                }}
+                className={`flex-1 py-2.5 rounded-xl transition flex items-center justify-center space-x-2 ${
+                  forgotRole === 'Student' ? 'bg-brand-600 text-white shadow' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Icon name="academic" className="w-4 h-4" />
+                <span>Student Reset</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotRole('Admin');
+                  setForgotStep(1);
+                  setForgotError('');
+                  setForgotStatus('');
+                  setOtpData(null);
+                }}
+                className={`flex-1 py-2.5 rounded-xl transition flex items-center justify-center space-x-2 ${
+                  forgotRole === 'Admin' ? 'bg-purple-600 text-white shadow' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Icon name="shield" className="w-4 h-4" />
+                <span>Admin Reset</span>
+              </button>
+            </div>
+
+            {forgotStatus && (
+              <div className="p-3 bg-emerald-500/20 border border-emerald-500/50 rounded-2xl text-emerald-200 text-xs font-semibold flex items-center gap-2 animate-fadeIn">
+                <Icon name="check" className="w-4 h-4 shrink-0 text-emerald-400" />
+                <span>{forgotStatus}</span>
+              </div>
+            )}
+
+            {forgotError && (
+              <div className="p-3 bg-red-500/20 border border-red-500/50 rounded-2xl text-red-200 text-xs font-semibold flex items-center gap-2 animate-fadeIn">
+                <Icon name="close" className="w-4 h-4 shrink-0 text-red-400" />
+                <span>{forgotError}</span>
+              </div>
+            )}
+
+            {forgotStep === 1 ? (
+              <form onSubmit={handleSendOtp} className="space-y-4">
+                {forgotRole === 'Student' && (
+                  <div>
+                    <label className="text-xs font-bold text-slate-200 block mb-1.5">Roll No (or Username) *</label>
+                    <div className="relative">
+                      <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                        <Icon name="id" className="w-4 h-4" />
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. SBJ2026BCA088 or student"
+                        value={forgotIdentifier}
+                        onChange={(e) => setForgotIdentifier(e.target.value)}
+                        className="w-full pl-10 pr-4 py-3 bg-black/40 border border-white/30 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-xs font-bold text-slate-200 block mb-1.5">
+                    {forgotRole === 'Admin' ? 'Registered Admin Email ID *' : 'Email ID to Receive OTP *'}
+                  </label>
+                  <div className="relative">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                      <Icon name="mail" className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="email"
+                      required
+                      placeholder={forgotRole === 'Admin' ? 'e.g. admin@example.com' : 'e.g. yourname@gmail.com'}
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      className="w-full pl-10 pr-4 py-3 bg-black/40 border border-white/30 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSendingOtp}
+                  className={`w-full py-3.5 ${forgotRole === 'Admin' ? 'bg-gradient-to-r from-purple-600 via-indigo-600 to-brand-600' : 'bg-gradient-to-r from-brand-600 via-indigo-600 to-purple-600'} hover:opacity-95 text-white font-bold rounded-2xl shadow-lg transition flex items-center justify-center space-x-2 ${isSendingOtp ? 'opacity-60 cursor-not-allowed' : ''}`}
+                >
+                  <Icon name="mail" className="w-4 h-4" />
+                  <span>{isSendingOtp ? 'Sending OTP to Email...' : 'Send OTP to Email'}</span>
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifyOtpAndReset} className="space-y-4">
+                <div>
+                  <label className="text-xs font-bold text-slate-200 block mb-1.5">6-Digit OTP *</label>
+                  <div className="relative">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                      <Icon name="key" className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      placeholder="Enter 6-digit OTP"
+                      value={otpInput}
+                      onChange={(e) => setOtpInput(e.target.value.replace(/[^0-9]/g, ''))}
+                      className="w-full pl-10 pr-4 py-3 bg-black/40 border border-white/30 rounded-2xl text-sm tracking-widest font-bold outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-200 block mb-1.5">New Password *</label>
+                  <div className="relative">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                      <Icon name="lock" className="w-4 h-4" />
+                    </div>
+                    <input
+                      type={showNewPass ? "text" : "password"}
+                      required
+                      placeholder="Minimum 3 characters"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full pl-10 pr-10 py-3 bg-black/40 border border-white/30 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPass(!showNewPass)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-white hover:text-slate-200 p-1 focus:outline-none"
+                    >
+                      <Icon name={showNewPass ? "eye-off" : "eye"} className="w-4 h-4 text-white" />
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-200 block mb-1.5">Confirm New Password *</label>
+                  <div className="relative">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                      <Icon name="lock" className="w-4 h-4" />
+                    </div>
+                    <input
+                      type={showConfirmNewPass ? "text" : "password"}
+                      required
+                      placeholder="Re-enter new password"
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      className="w-full pl-10 pr-10 py-3 bg-black/40 border border-white/30 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmNewPass(!showConfirmNewPass)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-white hover:text-slate-200 p-1 focus:outline-none"
+                    >
+                      <Icon name={showConfirmNewPass ? "eye-off" : "eye"} className="w-4 h-4 text-white" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={isSendingOtp}
+                    onClick={() => handleSendOtp()}
+                    className="px-4 py-3 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-2xl transition shrink-0"
+                  >
+                    {isSendingOtp ? 'Sending...' : 'Resend OTP'}
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 text-white font-bold rounded-2xl shadow-lg transition flex items-center justify-center space-x-2"
+                  >
+                    <Icon name="check" className="w-4 h-4" />
+                    <span>Verify OTP & Reset Password</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="pt-3 border-t border-white/10 text-center">
+              <button
+                type="button"
+                onClick={() => { setActivePanel('signin'); setSignInRole(forgotRole); setForgotError(''); }}
+                className="text-xs font-bold text-slate-300 hover:text-white hover:underline"
+              >
+                ← Back to Sign In
+              </button>
             </div>
           </div>
         )}

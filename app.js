@@ -227,11 +227,10 @@ function DashboardCharts({ studentData }) {
 
 const INITIAL_REVIEWS = [
   { name: 'Riya S.', course: 'BCA • Sem 2', emoji: '🤩', text: 'The DBMS notes saved my exam prep. Everything in one place!' },
-  { name: 'Aman K.', course: 'BCA • Sem 4', emoji: '😊', text: 'Mock tests feel just like the real thing. Really helpful.' },
-  { name: 'Parth.', course: 'BCA • Sem 3', emoji: '😊', text: 'Most helpfull for me to exam time.' },
+  { name: 'Aman K.', course: 'BBA • Sem 4', emoji: '😊', text: 'Mock tests feel just like the real thing. Really helpful.' },
   { name: 'Sneha P.', course: 'BCA • Sem 2', emoji: '🤩', text: 'Love the dark mode and the quick search for notes.' },
-  { name: 'Rohit D.', course: 'BCA • Sem 6', emoji: '😊', text: 'Previous year papers are easy to find. Great work, faculty!' },
-  { name: 'Pooja M.', course: 'BCA • Sem 1', emoji: '🤩', text: 'The aptitude practice boosted my placement confidence.' },
+  { name: 'Rohit D.', course: 'B.Tech • Sem 6', emoji: '😊', text: 'Previous year papers are easy to find. Great work, faculty!' },
+  { name: 'Pooja M.', course: 'MCA • Sem 1', emoji: '🤩', text: 'The aptitude practice boosted my placement confidence.' },
   { name: 'Karan T.', course: 'BCA • Sem 2', emoji: '😊', text: 'Clean dashboard, and I can track my attendance easily.' }
 ];
 
@@ -1455,9 +1454,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
 
   // Password visibility states (White eye icon)
   const [showStudentPass, setShowStudentPass] = useState(false);
-  const [showStudentConfirmPass, setShowStudentConfirmPass] = useState(false);
   const [showAdminPass, setShowAdminPass] = useState(false);
-  const [showAdminConfirmPass, setShowAdminConfirmPass] = useState(false);
   const [showLoginPass, setShowLoginPass] = useState(false);
 
   // Sign In state
@@ -1466,31 +1463,16 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
   const [loginError, setLoginError] = useState('');
   const [successToast, setSuccessToast] = useState('');
 
-  // Student registration state (Restricted strictly to BCA Department 1st, 2nd, 3rd years)
+  // Student registration state (Only Roll No & Password)
   const [studentForm, setStudentForm] = useState({
-    name: '',
-    studentId: '',
-    department: 'BCA (Bachelor of Computer Applications)',
-    semester: 'Year 1 • Semester 1',
-    email: '',
-    phone: '',
-    username: '',
-    password: '',
-    confirmPassword: ''
+    rollNo: '',
+    password: ''
   });
 
-  // Admin registration state
+  // Admin registration state (Only Email & Password)
   const [adminForm, setAdminForm] = useState({
-    name: '',
-    facultyId: '',
-    department: 'BCA & Computer Applications',
-    designation: 'Assistant Professor',
     email: '',
-    phone: '',
-    adminSecret: '',
-    username: '',
-    password: '',
-    confirmPassword: ''
+    password: ''
   });
 
   const [registerError, setRegisterError] = useState('');
@@ -1505,7 +1487,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
     const pass = loginPassword.trim();
 
     if (!query || !pass) {
-      setLoginError('Please enter both your Username/ID/Email and Password.');
+      setLoginError(`Please enter both your ${signInRole === 'Student' ? 'Roll No' : 'Email'} and Password.`);
       return;
     }
 
@@ -1518,7 +1500,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
     });
 
     if (!matched) {
-      setLoginError(`No registered ${signInRole} account found with that Username, ID, or Email.`);
+      setLoginError(`No registered ${signInRole} account found with that ${signInRole === 'Student' ? 'Roll No / Username' : 'Email / Username'}.`);
       return;
     }
 
@@ -1530,52 +1512,26 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
     onLogin(matched);
   };
 
-  // Student Registration submission (Strict Privacy for SB Jain BCA)
+  // Student Registration submission (Only Roll No & Password)
   const handleStudentSubmit = (e) => {
     e.preventDefault();
     setRegisterError('');
 
-    const { name, studentId, department, semester, email, phone, username, password, confirmPassword } = studentForm;
+    const { rollNo, password } = studentForm;
+    const trimmedRoll = rollNo.trim().toUpperCase();
 
-    if (!name.trim() || !studentId.trim() || !email.trim() || !username.trim() || !password) {
-      setRegisterError('Please fill out all required fields.');
+    if (!trimmedRoll || !password) {
+      setRegisterError('Please enter both Roll No and Password.');
       return;
     }
 
-    // Strict Privacy: Only official college email ending with @sbjit.edu.in
-    const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedEmail.endsWith('@sbjit.edu.in')) {
-      setRegisterError('Privacy Restriction: Only official SB Jain college emails ending with @sbjit.edu.in are authorized.');
-      return;
-    }
-
-    // Strict BCA Format check: e.g. yourname.bcayear@sbjit.edu.in (e.g. rohit.bca1@sbjit.edu.in or priya.bca2@sbjit.edu.in)
-    const localPart = trimmedEmail.split('@')[0];
-    if (!localPart.includes('bca')) {
-      setRegisterError('Privacy Restriction: Registration is limited strictly to SB Jain BCA Department students (Years 1, 2, 3). Your email must follow: yourname.bcayear@sbjit.edu.in (e.g. rohit.bca1@sbjit.edu.in, sneha.bca2@sbjit.edu.in, aman.bca3@sbjit.edu.in).');
-      return;
-    }
-
-    // One-Time Registration Check: No duplicate emails allowed
-    const duplicateEmail = users.some(u => u.email && u.email.toLowerCase() === trimmedEmail);
-    if (duplicateEmail) {
-      setRegisterError(`Registration Denied: The college email "${email.trim()}" is already registered. Each student can only register one time.`);
-      return;
-    }
-
-    // Check PRN and Username duplicate
-    const exists = users.find(u => 
-      u.username.toLowerCase() === username.trim().toLowerCase() ||
-      (u.studentId && u.studentId.toLowerCase() === studentId.trim().toLowerCase())
+    const exists = users.find(u =>
+      (u.studentId && u.studentId.toLowerCase() === trimmedRoll.toLowerCase()) ||
+      (u.username && u.username.toLowerCase() === trimmedRoll.toLowerCase())
     );
 
     if (exists) {
-      setRegisterError('An account with this Username or Student PRN is already registered.');
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setRegisterError('Passwords do not match. Please verify your password confirmation.');
+      setRegisterError(`Roll No "${trimmedRoll}" is already registered.`);
       return;
     }
 
@@ -1587,70 +1543,50 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
     const newUser = {
       id: 'student_' + Date.now(),
       role: 'Student',
-      name: name.trim(),
-      studentId: studentId.trim().toUpperCase(),
+      name: trimmedRoll,
+      studentId: trimmedRoll,
       department: 'BCA (Bachelor of Computer Applications)',
-      semester,
-      email: trimmedEmail,
-      phone: phone.trim() || '+91 90000 00000',
-      username: username.trim(),
+      semester: 'Year 1 • Semester 1',
+      email: '',
+      phone: '',
+      username: trimmedRoll,
       password: password,
       joinedDate: new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
     };
 
     onRegister(newUser);
-    setSuccessToast(`🎉 SB Jain BCA Student registered successfully for ${newUser.name}! Please sign in below.`);
+    setStudentForm({ rollNo: '', password: '' });
+    setSuccessToast(`🎉 Student registered successfully with Roll No ${newUser.studentId}! Please sign in below.`);
     setActivePanel('signin');
     setSignInRole('Student');
-    setLoginIdentifier(newUser.username);
+    setLoginIdentifier(newUser.studentId);
     setLoginPassword(password);
   };
 
-  // Admin Registration submission (Strict Faculty College Email & One-Time)
+  // Admin Registration submission (Only Email & Password)
   const handleAdminSubmit = (e) => {
     e.preventDefault();
     setRegisterError('');
 
-    const { name, facultyId, department, designation, email, phone, adminSecret, username, password, confirmPassword } = adminForm;
-
-    if (!name.trim() || !facultyId.trim() || !email.trim() || !username.trim() || !password || !adminSecret.trim()) {
-      setRegisterError('Please fill out all required fields.');
-      return;
-    }
-
-    // College Domain Check: must end with @sbjit.edu.in
+    const { email, password } = adminForm;
     const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedEmail.endsWith('@sbjit.edu.in')) {
-      setRegisterError('Official Domain Error: Faculty must register with official SB Jain institutional email ending with @sbjit.edu.in');
+
+    if (!trimmedEmail || !password) {
+      setRegisterError('Please enter both Email and Password.');
       return;
     }
 
-    // One-Time Registration Check: No duplicate emails allowed
-    const duplicateEmail = users.some(u => u.email && u.email.toLowerCase() === trimmedEmail);
-    if (duplicateEmail) {
-      setRegisterError(`Registration Denied: The college email "${email.trim()}" is already registered. Each faculty member can only register one time.`);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setRegisterError('Please enter a valid email address.');
       return;
     }
 
-    // Faculty Authorization Code
-    if (adminSecret.trim().toUpperCase() !== 'SBJAIN2026') {
-      setRegisterError('Invalid Faculty Authorization Code. Please check the institutional code (Hint: SBJAIN2026).');
-      return;
-    }
-
-    // Check duplicate ID/Username
-    const exists = users.find(u => 
-      u.username.toLowerCase() === username.trim().toLowerCase() ||
-      (u.studentId && u.studentId.toLowerCase() === facultyId.trim().toLowerCase())
+    const duplicateEmail = users.some(u =>
+      (u.email && u.email.toLowerCase() === trimmedEmail) ||
+      (u.username && u.username.toLowerCase() === trimmedEmail)
     );
-
-    if (exists) {
-      setRegisterError('An account with this Username or Faculty ID is already registered.');
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setRegisterError('Passwords do not match. Please verify your password confirmation.');
+    if (duplicateEmail) {
+      setRegisterError(`The email "${trimmedEmail}" is already registered.`);
       return;
     }
 
@@ -1659,29 +1595,29 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
       return;
     }
 
+    const localName = trimmedEmail.split('@')[0] || 'Admin';
     const newUser = {
       id: 'admin_' + Date.now(),
       role: 'Admin',
-      name: name.trim(),
-      studentId: facultyId.trim().toUpperCase(),
-      department,
-      designation,
+      name: localName,
+      studentId: 'ADMIN',
+      department: 'BCA & Computer Applications',
+      designation: 'Administrator',
       email: trimmedEmail,
-      phone: phone.trim() || '+91 98000 00000',
-      username: username.trim(),
+      phone: '',
+      username: trimmedEmail,
       password: password,
       joinedDate: new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
     };
 
     onRegister(newUser);
-    setSuccessToast(`🎉 Faculty account registered successfully for ${newUser.name}! Please sign in below.`);
+    setAdminForm({ email: '', password: '' });
+    setSuccessToast(`🎉 Admin registered successfully with email ${newUser.email}! Please sign in below.`);
     setActivePanel('signin');
     setSignInRole('Admin');
-    setLoginIdentifier(newUser.username);
+    setLoginIdentifier(newUser.email);
     setLoginPassword(password);
   };
-
-  const isWideCard = activePanel === 'student_register' || activePanel === 'admin_register';
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 md:p-8 relative overflow-y-auto login-bg">
@@ -1698,7 +1634,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
         </button>
       </div>
 
-      <div className={`w-full ${isWideCard ? 'max-w-2xl' : 'max-w-md'} login-glass-card rounded-3xl p-6 md:p-8 relative z-10 text-white my-6 shadow-2xl transition-all duration-300`}>
+      <div className="w-full max-w-lg login-glass-card rounded-3xl p-6 md:p-8 relative z-10 text-white my-6 shadow-2xl transition-all duration-300">
         {/* Header Branding */}
         <div className="text-center space-y-2 mb-6">
           <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-brand-600 via-indigo-500 to-purple-500 flex items-center justify-center text-white font-black text-2xl mx-auto shadow-lg glow-effect">
@@ -1708,8 +1644,8 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
             SB Jain Institute of Technology
           </h2>
           <p className="text-xs text-slate-300">
-            {activePanel === 'student_register' && '🔒 BCA Student Registration Panel • Years 1, 2 & 3 Exclusive'}
-            {activePanel === 'admin_register' && '🛡️ Faculty & Admin Registration Panel • Curriculum & Notes Management'}
+            {activePanel === 'student_register' && 'Student Registration • Enter Roll No & Password'}
+            {activePanel === 'admin_register' && 'Admin Registration • Enter Email & Password'}
             {activePanel === 'signin' && 'Sign in to access your BCA dashboard and study notes library'}
           </p>
         </div>
@@ -1735,7 +1671,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
             }`}
           >
             <Icon name="academic" className="w-4 h-4 shrink-0" />
-            <span>BCA Student Registration</span>
+            <span>Student Registration</span>
           </button>
 
           <button
@@ -1766,20 +1702,15 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
         </div>
 
         {/* ========================================================================= */}
-        {/* PANEL 1: SEPARATE BCA STUDENT REGISTRATION PANEL                          */}
+        {/* PANEL 1: STUDENT REGISTRATION PANEL (Roll No & Password only)             */}
         {/* ========================================================================= */}
         {activePanel === 'student_register' && (
           <div className="space-y-4 animate-fadeIn">
             <div className="p-3.5 bg-brand-500/10 border border-brand-500/30 rounded-2xl text-xs flex items-center space-x-3 text-brand-200">
               <Icon name="academic" className="w-5 h-5 shrink-0 text-brand-400" />
               <div>
-                <span className="font-bold block text-white flex items-center gap-1.5">
-                  <span>SB Jain BCA Student Registration</span>
-                  <span className="px-2 py-0.5 rounded-md text-[9px] font-black bg-brand-500/20 text-brand-300 uppercase tracking-wider">🔒 Restricted</span>
-                </span>
-                <span className="text-[11px] text-slate-300">
-                  Exclusive to SB Jain BCA Department (1st, 2nd, and 3rd year students). One registration per student email.
-                </span>
+                <span className="font-bold block text-white">Student Registration</span>
+                <span className="text-[11px] text-slate-300">Enter your Roll No and Password to create a student account.</span>
               </div>
             </div>
 
@@ -1791,148 +1722,45 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
             )}
 
             <form onSubmit={handleStudentSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Full Name *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Aarav Sharma"
-                    value={studentForm.name}
-                    onChange={(e) => setStudentForm({ ...studentForm, name: e.target.value })}
-                    className="w-full p-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Student PRN / Roll No *</label>
+              <div>
+                <label className="text-xs font-bold text-slate-200 block mb-1.5">Roll No *</label>
+                <div className="relative">
+                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                    <Icon name="id" className="w-4 h-4" />
+                  </div>
                   <input
                     type="text"
                     required
                     placeholder="e.g. SBJ2026BCA088"
-                    value={studentForm.studentId}
-                    onChange={(e) => setStudentForm({ ...studentForm, studentId: e.target.value })}
-                    className="w-full p-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400 uppercase"
+                    value={studentForm.rollNo}
+                    onChange={(e) => setStudentForm({ ...studentForm, rollNo: e.target.value })}
+                    className="w-full pl-10 pr-4 py-3 bg-black/40 border border-white/30 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400 uppercase"
                   />
                 </div>
+              </div>
 
-                {/* Locked BCA Department */}
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1 flex items-center justify-between">
-                    <span>Department *</span>
-                    <span className="text-[10px] text-brand-300 font-semibold">🔒 BCA Only</span>
-                  </label>
+              <div>
+                <label className="text-xs font-bold text-slate-200 block mb-1.5">Password *</label>
+                <div className="relative">
+                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                    <Icon name="lock" className="w-4 h-4" />
+                  </div>
                   <input
-                    type="text"
-                    readOnly
-                    value="BCA - Bachelor of Computer Applications"
-                    className="w-full p-2.5 bg-slate-900/90 border border-brand-500/40 rounded-xl text-xs font-bold text-brand-300 cursor-not-allowed"
+                    type={showStudentPass ? "text" : "password"}
+                    required
+                    placeholder="Minimum 3 characters"
+                    value={studentForm.password}
+                    onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })}
+                    className="w-full pl-10 pr-10 py-3 bg-black/40 border border-white/30 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
                   />
-                </div>
-
-                {/* BCA 1st, 2nd, 3rd Year Semesters */}
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">BCA Year & Semester *</label>
-                  <select
-                    value={studentForm.semester}
-                    onChange={(e) => setStudentForm({ ...studentForm, semester: e.target.value })}
-                    className="w-full p-2.5 bg-slate-900 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand-500 text-white"
+                  <button
+                    type="button"
+                    onClick={() => setShowStudentPass(!showStudentPass)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-white hover:text-slate-200 p-1 focus:outline-none"
+                    title={showStudentPass ? "Hide password" : "Show password"}
                   >
-                    <option value="Year 1 • Semester 1">1st Year • Semester 1</option>
-                    <option value="Year 1 • Semester 2">1st Year • Semester 2</option>
-                    <option value="Year 2 • Semester 3">2nd Year • Semester 3</option>
-                    <option value="Year 2 • Semester 4">2nd Year • Semester 4</option>
-                    <option value="Year 3 • Semester 5">3rd Year • Semester 5</option>
-                    <option value="Year 3 • Semester 6">3rd Year • Semester 6</option>
-                  </select>
-                </div>
-
-                {/* College Email with strict BCA format */}
-                <div className="sm:col-span-2">
-                  <label className="text-xs font-bold text-slate-200 block mb-1 flex items-center justify-between">
-                    <span>College Email (One-time registration) *</span>
-                    <span className="text-[10px] text-amber-300 font-semibold">yourname.bcayear@sbjit.edu.in</span>
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="e.g. rohit.bca1@sbjit.edu.in or sneha.bca2@sbjit.edu.in"
-                    value={studentForm.email}
-                    onChange={(e) => setStudentForm({ ...studentForm, email: e.target.value })}
-                    className="w-full p-2.5 bg-black/40 border border-amber-400/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-amber-400 text-white placeholder-slate-400"
-                  />
-                  <p className="text-[10px] text-slate-300 mt-1">
-                    Format: <code className="text-amber-300">yourname.bca1@sbjit.edu.in</code> (Year 1), <code className="text-amber-300">yourname.bca2@sbjit.edu.in</code> (Year 2), or <code className="text-amber-300">yourname.bca3@sbjit.edu.in</code> (Year 3).
-                  </p>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Phone Number (Optional)</label>
-                  <input
-                    type="tel"
-                    placeholder="e.g. +91 98765 43210"
-                    value={studentForm.phone}
-                    onChange={(e) => setStudentForm({ ...studentForm, phone: e.target.value })}
-                    className="w-full p-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Choose Username *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. aarav_sharma"
-                    value={studentForm.username}
-                    onChange={(e) => setStudentForm({ ...studentForm, username: e.target.value })}
-                    className="w-full p-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
-                  />
-                </div>
-
-                {/* Password with White Eye Icon */}
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Password *</label>
-                  <div className="relative">
-                    <input
-                      type={showStudentPass ? "text" : "password"}
-                      required
-                      placeholder="Minimum 3 characters"
-                      value={studentForm.password}
-                      onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })}
-                      className="w-full pl-3 pr-10 py-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowStudentPass(!showStudentPass)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white hover:text-slate-200 p-1 focus:outline-none"
-                      title={showStudentPass ? "Hide password" : "Show password"}
-                    >
-                      <Icon name={showStudentPass ? "eye-off" : "eye"} className="w-4 h-4 text-white" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Confirm Password with White Eye Icon */}
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Confirm Password *</label>
-                  <div className="relative">
-                    <input
-                      type={showStudentConfirmPass ? "text" : "password"}
-                      required
-                      placeholder="Re-enter password"
-                      value={studentForm.confirmPassword}
-                      onChange={(e) => setStudentForm({ ...studentForm, confirmPassword: e.target.value })}
-                      className="w-full pl-3 pr-10 py-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowStudentConfirmPass(!showStudentConfirmPass)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white hover:text-slate-200 p-1 focus:outline-none"
-                      title={showStudentConfirmPass ? "Hide password" : "Show password"}
-                    >
-                      <Icon name={showStudentConfirmPass ? "eye-off" : "eye"} className="w-4 h-4 text-white" />
-                    </button>
-                  </div>
+                    <Icon name={showStudentPass ? "eye-off" : "eye"} className="w-4 h-4 text-white" />
+                  </button>
                 </div>
               </div>
 
@@ -1941,7 +1769,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
                 className="w-full py-3.5 bg-gradient-to-r from-brand-600 via-indigo-600 to-purple-600 hover:opacity-95 text-white font-bold rounded-2xl shadow-lg hover:scale-[1.01] active:scale-[0.99] transition flex items-center justify-center space-x-2"
               >
                 <Icon name="academic" className="w-4 h-4" />
-                <span>Submit BCA Student Registration</span>
+                <span>Register Student</span>
               </button>
             </form>
 
@@ -1961,22 +1789,22 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
                 onClick={() => { setActivePanel('admin_register'); setRegisterError(''); }}
                 className="text-purple-300 font-bold hover:underline text-[11px]"
               >
-                Register as Admin / Faculty instead →
+                Register as Admin instead →
               </button>
             </div>
           </div>
         )}
 
         {/* ========================================================================= */}
-        {/* PANEL 2: SEPARATE ADMIN / FACULTY REGISTRATION PANEL                      */}
+        {/* PANEL 2: ADMIN REGISTRATION PANEL (Email & Password only)                 */}
         {/* ========================================================================= */}
         {activePanel === 'admin_register' && (
           <div className="space-y-4 animate-fadeIn">
             <div className="p-3.5 bg-purple-500/10 border border-purple-500/30 rounded-2xl text-xs flex items-center space-x-3 text-purple-200">
               <Icon name="shield" className="w-5 h-5 shrink-0 text-purple-400" />
               <div>
-                <span className="font-bold block text-white">Admin / Faculty Registration Panel</span>
-                <span className="text-[11px] text-slate-300">Register official SB Jain faculty credentials. Direct email notifications will dispatch to all BCA students when uploading content.</span>
+                <span className="font-bold block text-white">Admin Registration</span>
+                <span className="text-[11px] text-slate-300">Enter your Email and Password to create an admin account.</span>
               </div>
             </div>
 
@@ -1988,148 +1816,45 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
             )}
 
             <form onSubmit={handleAdminSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Full Name with Title *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Dr. Rajesh Sharma"
-                    value={adminForm.name}
-                    onChange={(e) => setAdminForm({ ...adminForm, name: e.target.value })}
-                    className="w-full p-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-purple-500 text-white placeholder-slate-400"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Faculty / Employee ID *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. FAC-BCA-104"
-                    value={adminForm.facultyId}
-                    onChange={(e) => setAdminForm({ ...adminForm, facultyId: e.target.value })}
-                    className="w-full p-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-purple-500 text-white placeholder-slate-400 uppercase"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Department *</label>
-                  <select
-                    value={adminForm.department}
-                    onChange={(e) => setAdminForm({ ...adminForm, department: e.target.value })}
-                    className="w-full p-2.5 bg-slate-900 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-purple-500 text-white"
-                  >
-                    <option value="BCA & Computer Applications">BCA & Computer Applications</option>
-                    <option value="Computer Science & Engineering">Computer Science & Engineering</option>
-                    <option value="Artificial Intelligence & Data Science">AI & Data Science</option>
-                    <option value="Information Technology">Information Technology</option>
-                    <option value="Management Studies">Management Studies</option>
-                    <option value="Academic & Examination Cell">Academic & Examination Cell</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Designation *</label>
-                  <select
-                    value={adminForm.designation}
-                    onChange={(e) => setAdminForm({ ...adminForm, designation: e.target.value })}
-                    className="w-full p-2.5 bg-slate-900 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-purple-500 text-white"
-                  >
-                    <option value="Professor & HOD">Professor & HOD</option>
-                    <option value="Associate Professor">Associate Professor</option>
-                    <option value="Assistant Professor">Assistant Professor</option>
-                    <option value="Dean / Principal">Dean / Principal</option>
-                    <option value="Academic Coordinator">Academic Coordinator</option>
-                    <option value="System / Lab Administrator">System / Lab Administrator</option>
-                  </select>
-                </div>
-
-                {/* College Email with @sbjit.edu.in validation & one-time check */}
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Institutional Email *</label>
+              <div>
+                <label className="text-xs font-bold text-slate-200 block mb-1.5">Email *</label>
+                <div className="relative">
+                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                    <Icon name="mail" className="w-4 h-4" />
+                  </div>
                   <input
                     type="email"
                     required
-                    placeholder="e.g. r.sharma@sbjit.edu.in"
+                    placeholder="e.g. admin@example.com"
                     value={adminForm.email}
                     onChange={(e) => setAdminForm({ ...adminForm, email: e.target.value })}
-                    className="w-full p-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-purple-500 text-white placeholder-slate-400"
-                  />
-                  <p className="text-[10px] text-slate-300 mt-1">Must end with @sbjit.edu.in (One-time registration)</p>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1 flex items-center justify-between">
-                    <span>Admin Security Passcode *</span>
-                    <span className="text-[10px] text-amber-300 font-normal">Hint: SBJAIN2026</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Enter code: SBJAIN2026"
-                    value={adminForm.adminSecret}
-                    onChange={(e) => setAdminForm({ ...adminForm, adminSecret: e.target.value })}
-                    className="w-full p-2.5 bg-black/40 border border-amber-400/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-amber-400 text-white placeholder-slate-400"
+                    className="w-full pl-10 pr-4 py-3 bg-black/40 border border-white/30 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-purple-500 text-white placeholder-slate-400"
                   />
                 </div>
+              </div>
 
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Admin Username *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. rajesh_sharma"
-                    value={adminForm.username}
-                    onChange={(e) => setAdminForm({ ...adminForm, username: e.target.value })}
-                    className="w-full p-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-purple-500 text-white placeholder-slate-400"
-                  />
-                </div>
-
-                {/* Admin Password with White Eye Icon */}
-                <div>
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Password *</label>
-                  <div className="relative">
-                    <input
-                      type={showAdminPass ? "text" : "password"}
-                      required
-                      placeholder="Minimum 3 characters"
-                      value={adminForm.password}
-                      onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })}
-                      className="w-full pl-3 pr-10 py-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-purple-500 text-white placeholder-slate-400"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowAdminPass(!showAdminPass)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white hover:text-slate-200 p-1 focus:outline-none"
-                      title={showAdminPass ? "Hide password" : "Show password"}
-                    >
-                      <Icon name={showAdminPass ? "eye-off" : "eye"} className="w-4 h-4 text-white" />
-                    </button>
+              <div>
+                <label className="text-xs font-bold text-slate-200 block mb-1.5">Password *</label>
+                <div className="relative">
+                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                    <Icon name="lock" className="w-4 h-4" />
                   </div>
-                </div>
-
-                {/* Admin Confirm Password with White Eye Icon */}
-                <div className="sm:col-span-2">
-                  <label className="text-xs font-bold text-slate-200 block mb-1">Confirm Password *</label>
-                  <div className="relative">
-                    <input
-                      type={showAdminConfirmPass ? "text" : "password"}
-                      required
-                      placeholder="Re-enter password to confirm"
-                      value={adminForm.confirmPassword}
-                      onChange={(e) => setAdminForm({ ...adminForm, confirmPassword: e.target.value })}
-                      className="w-full pl-3 pr-10 py-2.5 bg-black/40 border border-white/30 rounded-xl text-xs outline-none focus:ring-2 focus:ring-purple-500 text-white placeholder-slate-400"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowAdminConfirmPass(!showAdminConfirmPass)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white hover:text-slate-200 p-1 focus:outline-none"
-                      title={showAdminConfirmPass ? "Hide password" : "Show password"}
-                    >
-                      <Icon name={showAdminConfirmPass ? "eye-off" : "eye"} className="w-4 h-4 text-white" />
-                    </button>
-                  </div>
+                  <input
+                    type={showAdminPass ? "text" : "password"}
+                    required
+                    placeholder="Minimum 3 characters"
+                    value={adminForm.password}
+                    onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })}
+                    className="w-full pl-10 pr-10 py-3 bg-black/40 border border-white/30 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-purple-500 text-white placeholder-slate-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPass(!showAdminPass)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-white hover:text-slate-200 p-1 focus:outline-none"
+                    title={showAdminPass ? "Hide password" : "Show password"}
+                  >
+                    <Icon name={showAdminPass ? "eye-off" : "eye"} className="w-4 h-4 text-white" />
+                  </button>
                 </div>
               </div>
 
@@ -2138,7 +1863,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
                 className="w-full py-3.5 bg-gradient-to-r from-purple-600 via-indigo-600 to-brand-600 hover:opacity-95 text-white font-bold rounded-2xl shadow-lg hover:scale-[1.01] active:scale-[0.99] transition flex items-center justify-center space-x-2"
               >
                 <Icon name="shield" className="w-4 h-4" />
-                <span>Submit Admin Registration</span>
+                <span>Register Admin</span>
               </button>
             </form>
 
@@ -2203,7 +1928,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
             <form onSubmit={handleLoginSubmit} className="space-y-4">
               <div>
                 <label className="text-xs font-bold text-slate-200 block mb-1.5 flex items-center justify-between">
-                  <span>Username, {signInRole === 'Student' ? 'BCA PRN / Roll No' : 'Faculty ID'}, or College Email</span>
+                  <span>{signInRole === 'Student' ? 'Roll No (or Username / Email)' : 'Email (or Username / ID)'}</span>
                 </label>
                 <div className="relative">
                   <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
@@ -2215,7 +1940,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
                     value={loginIdentifier}
                     onChange={(e) => setLoginIdentifier(e.target.value)}
                     className="w-full pl-10 pr-4 py-3 bg-black/40 border border-white/30 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-brand-500 text-white placeholder-slate-400"
-                    placeholder={signInRole === 'Student' ? "e.g. student or rohit.bca1@sbjit.edu.in" : "e.g. admin or k.verma@sbjit.edu.in"}
+                    placeholder={signInRole === 'Student' ? "e.g. SBJ2026BCA088 or student" : "e.g. admin@example.com or admin"}
                   />
                 </div>
               </div>
@@ -2266,7 +1991,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
                   className="text-brand-300 hover:underline flex items-center gap-1"
                 >
                   <Icon name="academic" className="w-3.5 h-3.5" />
-                  <span>BCA Student Registration</span>
+                  <span>Student Registration</span>
                 </button>
                 <span className="text-slate-500">•</span>
                 <button
@@ -2275,7 +2000,7 @@ function AuthPage({ onLogin, onRegister, users, darkMode, setDarkMode }) {
                   className="text-purple-300 hover:underline flex items-center gap-1"
                 >
                   <Icon name="shield" className="w-3.5 h-3.5" />
-                  <span>Faculty Registration</span>
+                  <span>Admin Registration</span>
                 </button>
               </div>
             </div>
@@ -3588,6 +3313,7 @@ function AdminView({
       const matchesSearch = !term || 
         (u.name && u.name.toLowerCase().includes(term)) ||
         (u.studentId && u.studentId.toLowerCase().includes(term)) ||
+        (u.email && u.email.toLowerCase().includes(term)) ||
         (u.username && u.username.toLowerCase().includes(term)) ||
         (u.department && u.department.toLowerCase().includes(term));
       return matchesRole && matchesSearch;
@@ -3731,7 +3457,7 @@ function AdminView({
                             ID: <span className="font-bold text-slate-600 dark:text-slate-300">{u.studentId}</span> • Username: <span className="font-semibold text-slate-500">{u.username}</span> • {u.department} {u.semester ? `(${u.semester})` : ''} {u.designation ? `(${u.designation})` : ''}
                           </p>
                           <p className="text-[10px] text-slate-400">
-                            Email: {u.email} {u.joinedDate ? `• Registered: ${u.joinedDate}` : ''}
+                            Email: {u.email || '—'} {u.joinedDate ? `• Registered: ${u.joinedDate}` : ''}
                           </p>
                           {!isAdmin && (
                             <div className="flex flex-wrap items-center gap-2 mt-1.5 pt-1.5 border-t border-slate-200/50 dark:border-slate-800/50 text-[10px]">

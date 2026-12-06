@@ -34,7 +34,7 @@
     };
     // Auto-init EmailJS if configured
     try {
-      if (window.EMAILJS_CONFIG.publicKey !== "awqJpcSJdkUfyH12y") {
+      if (window.EMAILJS_CONFIG.publicKey && window.EMAILJS_CONFIG.publicKey !== "YOUR_PUBLIC_KEY" && typeof emailjs !== "undefined") {
         emailjs.init({ publicKey: window.EMAILJS_CONFIG.publicKey });
         window.EMAILJS_CONFIG.configured = true;
         console.log("✅ EmailJS initialized — real emails will be delivered!");
